@@ -28,6 +28,7 @@ layout(std140, set = 0, binding = 0) uniform UBO
     mat4 MVP;
     vec4 OriginalSize;
     uint FrameCount;
+    float OriginalFPS;
     float RG_ENABLE, RG_THRESH, RG_SHAKE, RG_TILT, RG_WOBBLE;
     float RG_BAR_SIZE, RG_BAR_SMOOTH, RG_BAR_STR;
 } global;

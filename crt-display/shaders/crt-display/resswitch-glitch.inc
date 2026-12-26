@@ -5,7 +5,14 @@
 
 // State kept in the g, b, a channels of the SENSE buffer, which has a fixed
 // size and so survives a resolution change: picture width, height, and the
-// number of frames since the last change.
+// number of frames since the last change. The g channel of the second row
+// holds the frame rate of the core (50 = PAL, 60 = NTSC).
+bool rate_changed(sampler2D previous)
+{
+    float old = texelFetch(previous, ivec2(0, 1), 0).g;
+    return old > 1.0 && abs(global.OriginalFPS - old) > 5.0;
+}
+
 vec3 res_state(sampler2D previous, vec2 size)
 {
     vec3 old = texelFetch(previous, ivec2(0, 0), 0).gba;
@@ -13,7 +20,8 @@ vec3 res_state(sampler2D previous, vec2 size)
     if (old.x > 0.5 && old.y > 0.5 && old.z > -0.5)
     {
         vec2 change = abs(size - old.xy) / size;
-        age = max(change.x, change.y) > global.RG_THRESH ? 0.0 : min(old.z + 1.0, 1000.0);
+        bool changed = max(change.x, change.y) > global.RG_THRESH || rate_changed(previous);
+        age = changed ? 0.0 : min(old.z + 1.0, 1000.0);
     }
     return vec3(size, age);
 }

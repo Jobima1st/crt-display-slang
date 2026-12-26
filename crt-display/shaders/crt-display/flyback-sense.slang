@@ -65,4 +65,5 @@ void main()
         load = mix(load, texture(SENSEFeedback, vTexCoord).r, global.FB_SMOOTH);
     // the other channels hold the state of the resolution switch glitch
     FragColor = vec4(load, res_state(SENSEFeedback, global.OriginalSize.xy));
+    if (int(gl_FragCoord.y) == 1) FragColor.g = global.OriginalFPS;
 }

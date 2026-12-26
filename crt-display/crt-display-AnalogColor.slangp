@@ -16,20 +16,20 @@
 
 shaders = 12
 
-shader0 = shaders/crt-display/resswitch-glitch.slang
+shader0 = shaders/crt-display/video-signal/signal.slang
+alias0 = SIGNAL
 filter_linear0 = false
 scale_type_x0 = source
-scale0 = 1.0
+scale_x0 = 2.0
 scale_type_y0 = source
+scale_y0 = 1.0
 wrap_mode0 = clamp_to_edge
 
-shader1 = shaders/crt-display/video-signal/signal.slang
-alias1 = SIGNAL
+shader1 = shaders/crt-display/resswitch-glitch.slang
 filter_linear1 = false
 scale_type_x1 = source
-scale_x1 = 2.0
+scale1 = 1.0
 scale_type_y1 = source
-scale_y1 = 1.0
 wrap_mode1 = clamp_to_edge
 
 shader2 = shaders/crt-display/hbeam.slang

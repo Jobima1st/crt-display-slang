@@ -10,7 +10,7 @@
 //   cgwg, Themaister, DOLLS (2010-2016) - phosphor persistence (GPL v2+)
 //   David Hoskins (2014) - hash function (MIT)
 //   guest(r), kokoko3k - ideas for raster bloom and black crush (no code)
-//   claude assessment - slang port and added features
+//   claude assessment - this slang port and added features done by Jobima using claude
 //
 // Port of crt_display v1.0 by Laurent de Soras (Firesledge / cretindesalpes),
 // AVS+ high bit depth version from realfinder/AVS-Stuff.
@@ -95,7 +95,7 @@ layout(std140, set = 0, binding = 0) uniform UBO
     float GUN_SMEAR, GUN_LENGTH, GUN_THRESH;
     float CURVE_TYPE, CURVE_AMOUNT, CURVE_CORNER, CURVE_MASK;
     float ANTIMOIRE, MASK_PIXELS, MASK_DEPTH;
-    float RG_THRESH;
+    float RG_THRESH, OriginalFPS;
 } global;
 
 float get_sw()  { return global.FinalViewportSize.x * global.OriginalSize.z; }

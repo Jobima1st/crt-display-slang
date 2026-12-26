@@ -11,7 +11,7 @@
 //   cgwg, Themaister, DOLLS (2010-2016) - phosphor persistence (GPL v2+)
 //   David Hoskins (2014) - hash function (MIT)
 //   guest(r), kokoko3k - ideas for raster bloom and black crush (no code)
-//   claude assessment - slang port and added features
+//   claude assessment - this slang port and added features done by Jobima using claude
 //
 // done by Jobima using claude assessment (written for this preset)
 
@@ -50,6 +50,7 @@
 
 layout(std140, set = 0, binding = 0) uniform UBO
 {
+    float OriginalFPS;
     mat4 MVP;
     vec4 OriginalSize;
     uint FrameCount;
@@ -57,6 +58,7 @@ layout(std140, set = 0, binding = 0) uniform UBO
     float TV_LUMAW, TV_SHARP, TV_SAT, TV_HUE, TV_CARRIER, TV_CRAWL, TV_COMB;
     float TV_DELAYLINE, RF_NOISE, VGA_SOFT, RF_SOFT, SCART_SOFT, TV_HFSOFT, SECAM_FIRE, SECAM_FIRELEN;
 } global;
+
 
 #pragma stage vertex
 layout(location = 0) in vec4 Position;
@@ -74,6 +76,12 @@ layout(location = 0) in vec2 vTexCoord;
 layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
 layout(set = 0, binding = 3) uniform sampler2D SIGNALFeedback;
+layout(set = 0, binding = 4) uniform sampler2D SENSEFeedback;
+bool rate_changed(sampler2D previous)
+{
+    float old = texelFetch(previous, ivec2(0, 1), 0).g;
+    return old > 1.0 && abs(global.OriginalFPS - old) > 5.0;
+}
 
 const float TAU = 6.28318530718;
 const int SPC = 8;                       // signal samples per carrier cycle
@@ -84,8 +92,10 @@ bool is_pal()
 {
     int s = int(global.TV_STANDARD + 0.5);
     if (s != 0) return s == 2;
+    // automatic: a 50 Hz core, or a picture height only PAL machines use
     float h = global.OriginalSize.y;
-    return (h > 250.0 && h <= 300.0) || (h > 500.0 && h <= 600.0);
+    bool fifty = global.OriginalFPS > 45.0 && global.OriginalFPS < 55.0;
+    return fifty || (h > 250.0 && h <= 300.0) || (h > 500.0 && h <= 600.0);
 }
 
 // SECAM is never chosen automatically
@@ -402,11 +412,47 @@ vec3 picture()
 
 // On-screen display: names the connection and the color standard in green
 // for a few seconds after loading and after a change, like an old set.
-// 5x7 font: A C D E F G I L M N O P R S T V W -
-const int FONT[126] = int[](
-    14, 17, 17, 31, 17, 17, 17, 14, 17, 16, 16, 16, 17, 14, 30, 17, 17, 17, 17, 17, 30, 31, 16, 16, 30, 16, 16, 31, 31, 16, 16, 30, 16, 16, 16, 14, 17, 16, 23, 17, 17, 15, 14, 4, 4, 4, 4, 4, 14, 16, 16, 16, 16, 16, 16, 31, 17, 27, 21, 21, 17, 17, 17, 17, 25, 21, 19, 17, 17, 17, 14, 17, 17, 17, 17, 17, 14, 30, 17, 17, 30, 16, 16, 16, 30, 17, 17, 30, 20, 18, 17, 15, 16, 16, 14, 1, 1, 30, 31, 4, 4, 4, 4, 4, 4, 17, 17, 17, 17, 17, 10, 4, 17, 17, 17, 21, 21, 21, 10, 0, 0, 0, 31, 0, 0, 0);
+// 5x7 font: A C D E F G I L M N O P R S T V W - 0 1 2 3 4 5 6 7 8 9 X H Z
+const int FONT[217] = int[](
+    14, 17, 17, 31, 17, 17, 17, 14, 17, 16, 16, 16, 17, 14, 30, 17, 17, 17, 17, 17, 30, 31, 16, 16, 30, 16, 16, 31, 31, 16, 16, 30, 16, 16, 16, 14, 17, 16, 23, 17, 17, 15, 14, 4, 4, 4, 4, 4, 14, 16, 16, 16, 16, 16, 16, 31, 17, 27, 21, 21, 17, 17, 17, 17, 25, 21, 19, 17, 17, 17, 14, 17, 17, 17, 17, 17, 14, 30, 17, 17, 30, 16, 16, 16, 30, 17, 17, 30, 20, 18, 17, 15, 16, 16, 14, 1, 1, 30, 31, 4, 4, 4, 4, 4, 4, 17, 17, 17, 17, 17, 10, 4, 17, 17, 17, 21, 21, 21, 10, 0, 0, 0, 31, 0, 0, 0, 14, 17, 19, 21, 25, 17, 14, 4, 12, 4, 4, 4, 4, 14, 14, 17, 1, 2, 4, 8, 31, 30, 1, 1, 14, 1, 1, 30, 2, 6, 10, 18, 31, 2, 2, 31, 16, 30, 1, 1, 17, 14, 6, 8, 16, 30, 17, 17, 14, 31, 1, 2, 4, 8, 8, 8, 14, 17, 17, 14, 17, 17, 14, 14, 17, 17, 15, 1, 2, 12, 17, 17, 10, 4, 10, 17, 17, 17, 17, 17, 31, 17, 17, 17, 31, 1, 2, 4, 8, 16, 31);
 const int WORDS[90] = int[](                      // 9 letters each
     12, 0, 16, -1, -1, -1, -1, -1, -1, 15, 5, 0, -1, -1, -1, -1, -1, -1, 13, 1, 0, 12, 14, -1, -1, -1, -1, 1, 10, 8, 11, 10, 9, 3, 9, 14, 13, 17, 15, 6, 2, 3, 10, -1, -1, 1, 10, 8, 11, 10, 13, 6, 14, 3, 12, 4, -1, -1, -1, -1, -1, -1, -1, 9, 14, 13, 1, -1, -1, -1, -1, -1, 11, 0, 7, -1, -1, -1, -1, -1, -1, 13, 3, 1, 0, 8, -1, -1, -1, -1);
+
+bool glyph_pixel(ivec2 p, int ch)
+{
+    if (ch < 0 || p.y < 0 || p.y >= 7 || p.x % 6 == 5) return false;
+    return ((FONT[ch * 7 + p.y] >> (4 - p.x % 6)) & 1) != 0;
+}
+
+// Writes a number into the line, returns the next free place.
+int put_number(inout int line[16], int at, int value)
+{
+    int digits = value >= 1000 ? 4 : value >= 100 ? 3 : value >= 10 ? 2 : 1;
+    for (int k = digits - 1; k >= 0; k--)
+    {
+        line[at + k] = 18 + value % 10;                          // 18 = "0"
+        value /= 10;
+    }
+    return at + digits;
+}
+
+// "640X480 60HZ", the frame rate only if RetroArch gives it
+bool info_pixel(ivec2 p)
+{
+    if (p.x < 0 || p.x >= 16 * 6 || p.y < 0 || p.y >= 7) return false;
+    int line[16];
+    for (int k = 0; k < 16; k++) line[k] = -1;
+    int at = put_number(line, 0, int(global.OriginalSize.x));
+    line[at++] = 28;
+    at = put_number(line, at, int(global.OriginalSize.y));
+    if (global.OriginalFPS > 1.0 && global.OriginalFPS < 999.0)
+    {
+        at = put_number(line, at + 1, int(global.OriginalFPS + 0.5));
+        line[at++] = 29;
+        line[at++] = 30;
+    }
+    return glyph_pixel(p, line[p.x / 6]);
+}
 
 // Is the font pixel at p (from the top left corner of a word) lit?
 bool word_pixel(ivec2 p, int word)
@@ -424,7 +470,7 @@ int osd_pixel(int type)
     vec2 cell = max(floor(global.OriginalSize.xy / vec2(256.0, 200.0)), 1.0);
     ivec2 p = ivec2(floor(vTexCoord * global.OriginalSize.xy / cell));
     p -= ivec2(20, 16);                                     // position
-    if (p.x < -2 || p.y < -2 || p.x >= 110 || p.y >= 34) return -1;
+    if (p.x < -2 || p.y < -2 || p.x >= 194 || p.y >= 52) return -1;
 
     // the color standard only exists on S-Video, composite and RF
     bool coded = type >= 4;
@@ -438,7 +484,8 @@ int osd_pixel(int type)
             ivec2 q = p + ivec2(dx, dy);
             if (q.x < 0 || q.y < 0) continue;
             ivec2 g = ivec2(q.x / 2, q.y / 2);              // letters are doubled
-            if (word_pixel(g, first) || (second >= 0 && word_pixel(g - ivec2(0, 9), second)))
+            if (word_pixel(g, first) || (second >= 0 && word_pixel(g - ivec2(0, 9), second))
+                || info_pixel(g - ivec2(0, second >= 0 ? 18 : 9)))
             {
                 if (dx == 0 && dy == 0) return 1;
                 result = 0;
@@ -458,7 +505,11 @@ void main()
     float mode = float(1 + type * 4 + (is_secam() ? 2 : is_pal() ? 1 : 0));
     float old_mode = floor(texelFetch(SIGNALFeedback, ivec2(0, 0), 0).a * 255.0 + 0.5);
     float age = floor(texelFetch(SIGNALFeedback, ivec2(1, 0), 0).a * 255.0 + 0.5);
-    age = old_mode == mode ? min(age + 1.0, 255.0) : 0.0;
+    // a new resolution or frame rate shows the text again too
+    vec2 old_size = texelFetch(SENSEFeedback, ivec2(0, 0), 0).gb;
+    bool source_changed = old_size.x > 0.5 && (any(greaterThan(abs(old_size - global.OriginalSize.xy), vec2(1.5)))
+                                               || rate_changed(SENSEFeedback));
+    age = old_mode == mode && !source_changed ? min(age + 1.0, 255.0) : 0.0;
 
     if (global.OSD > 0.5 && age < min(global.OSD_TIME * 60.0, 255.0))
     {
