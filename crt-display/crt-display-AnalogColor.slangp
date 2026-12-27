@@ -14,7 +14,7 @@
 #   because of it, the preset as a whole is distributed under GPL v3+
 #   claude assessment - this slang port and added features done by Jobima using claude
 
-shaders = 12
+shaders = 13
 
 shader0 = shaders/crt-display/video-signal/signal.slang
 alias0 = SIGNAL
@@ -86,6 +86,7 @@ float_framebuffer7 = true
 wrap_mode7 = clamp_to_edge
 
 shader8 = shaders/crt-display/glow.slang
+alias8 = GLOW
 filter_linear8 = true
 scale_type_x8 = viewport
 scale_type_y8 = viewport
@@ -93,8 +94,7 @@ scale8 = 1.0
 float_framebuffer8 = true
 wrap_mode8 = clamp_to_edge
 
-shader9 = shaders/crt-display/spread.slang
-alias9 = SPREAD
+shader9 = shaders/crt-display/residual.slang
 filter_linear9 = false
 scale_type_x9 = viewport
 scale_type_y9 = viewport
@@ -102,17 +102,31 @@ scale9 = 1.0
 float_framebuffer9 = true
 wrap_mode9 = clamp_to_edge
 
-shader10 = shaders/crt-display/halation-h.slang
-filter_linear10 = true
+shader10 = shaders/crt-display/spread.slang
+alias10 = SPREAD
+filter_linear10 = false
 scale_type_x10 = viewport
 scale_type_y10 = viewport
 scale10 = 1.0
 float_framebuffer10 = true
 wrap_mode10 = clamp_to_edge
 
-shader11 = shaders/crt-display/final.slang
+shader11 = shaders/crt-display/halation-h.slang
 filter_linear11 = true
 scale_type_x11 = viewport
 scale_type_y11 = viewport
 scale11 = 1.0
+float_framebuffer11 = true
 wrap_mode11 = clamp_to_edge
+
+shader12 = shaders/crt-display/final.slang
+filter_linear12 = true
+scale_type_x12 = viewport
+scale_type_y12 = viewport
+scale12 = 1.0
+wrap_mode12 = clamp_to_edge
+
+textures = "OSDLUT"
+OSDLUT = shaders/crt-display/video-signal/crt-display-osd.png
+OSDLUT_linear = false
+OSDLUT_wrap_mode = clamp_to_edge

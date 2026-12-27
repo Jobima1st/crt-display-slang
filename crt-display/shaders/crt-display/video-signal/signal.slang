@@ -47,6 +47,8 @@
 #pragma parameter RF_SOFT "RF extra softness" 0.2 0.0 1.0 0.05
 #pragma parameter SCART_SOFT "SCART cable softness" 0.4 0.0 1.0 0.05
 #pragma parameter VGA_SOFT "VGA cable softness" 0.25 0.0 1.0 0.05
+#pragma parameter COMPONENT_SOFT "Component cable softness" 0.5 0.0 1.0 0.05
+#pragma parameter SVIDEO_SOFT "S-Video cable softness" 0.65 0.0 1.0 0.05
 
 layout(std140, set = 0, binding = 0) uniform UBO
 {
@@ -57,6 +59,7 @@ layout(std140, set = 0, binding = 0) uniform UBO
     float SIG_TYPE, TV_STANDARD, TV_SYSTEM, TV_PHASE, OSD, OSD_TIME, TV_ARTIFACTS, TV_COLOR, TV_CHROMAW;
     float TV_LUMAW, TV_SHARP, TV_SAT, TV_HUE, TV_CARRIER, TV_CRAWL, TV_COMB;
     float TV_DELAYLINE, RF_NOISE, VGA_SOFT, RF_SOFT, SCART_SOFT, TV_HFSOFT, SECAM_FIRE, SECAM_FIRELEN;
+    float COMPONENT_SOFT, SVIDEO_SOFT;
 } global;
 
 
@@ -77,6 +80,7 @@ layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
 layout(set = 0, binding = 3) uniform sampler2D SIGNALFeedback;
 layout(set = 0, binding = 4) uniform sampler2D SENSEFeedback;
+layout(set = 0, binding = 5) uniform sampler2D OSDLUT;
 bool rate_changed(sampler2D previous)
 {
     float old = texelFetch(previous, ivec2(0, 1), 0).g;
@@ -290,7 +294,7 @@ vec3 decode(float x, float line)
 
 // S-Video and Component keep brightness apart from color, so only the color
 // loses detail.
-vec3 separate(float x, float line, float cycles)
+vec3 separate(float x, float line, float cycles, float soft)
 {
     float cpp = carrier_cycles() * global.OriginalSize.z;
     float span = cycles / cpp;                       // color filter width, pixels
@@ -303,7 +307,9 @@ vec3 separate(float x, float line, float cycles)
         uv += source_yuv(x + d * span, line).yz * w;
         sum += w;
     }
-    return vec3(source_yuv(x, line).x, uv / sum);
+    // the cable also takes some of the finest brightness detail
+    float side = 0.5 * (source_yuv(x - 0.5, line).x + source_yuv(x + 0.5, line).x);
+    return vec3(mix(source_yuv(x, line).x, side, soft), uv / sum);
 }
 
 // SECAM sends blue difference and red difference on alternate lines; the set
@@ -379,88 +385,69 @@ vec3 picture()
         return mix(mid, side, type == 1 ? global.VGA_SOFT : global.SCART_SOFT);
     }
 
-    vec3 v;
-    if (type == 3)
-        v = separate(x, line, 1.0);
+    bool secam = is_secam();
+    // SECAM needs the line above; so does the PAL delay line on Composite/RF
+    bool second = secam ? type >= 4 : (type >= 5 && is_pal() && global.TV_DELAYLINE > 0.5);
+    float cycles = type == 3 ? 1.0 : floor(global.TV_CHROMAW + 0.5);
+    float soft = type == 3 ? global.COMPONENT_SOFT : global.SVIDEO_SOFT;
+    vec3 v = vec3(0.0), v2 = vec3(0.0);
+    for (int k = 0; k < (second ? 2 : 1); k++)
+    {
+        float l = k == 0 ? line : prev;
+        vec3 r = type <= 4 ? separate(x, l, cycles, soft) : decode(x, l);
+        if (k == 0) v = r; else v2 = r;
+    }
+    if (secam && type >= 4)
+    {
+        v = secam_lines(v, v2, line);
+        if (type >= 5)
+            v.yz += secam_fire(x, line, prev, type == 6);
+    }
     else if (type == 4)
     {
-        float cycles = floor(global.TV_CHROMAW + 0.5);
-        v = separate(x, line, cycles);
-        if (is_secam())
-            v = secam_lines(v, separate(x, prev, cycles), line);
-        else
-        {
-            float a = radians(global.TV_HUE);
-            v.yz = mat2(cos(a), sin(a), -sin(a), cos(a)) * v.yz;
-        }
+        float a = radians(global.TV_HUE);
+        v.yz = mat2(cos(a), sin(a), -sin(a), cos(a)) * v.yz;
     }
-    else
-    {
-        v = decode(x, line);
-        if (is_secam())
-        {
-            v = secam_lines(v, decode(x, prev), line);
-            v.yz += secam_fire(x, line, prev, type == 6);
-        }
-        // the PAL delay line cancels phase errors between neighbouring lines
-        else if (is_pal() && global.TV_DELAYLINE > 0.5)
-            v.yz = 0.5 * (v.yz + decode(x, prev).yz);
-    }
+    else if (second)
+        v.yz = 0.5 * (v.yz + v2.yz);
     v.yz *= global.TV_SAT;
     return clamp(to_rgb(v), 0.0, 1.0);
 }
 
 // On-screen display: names the connection and the color standard in green
 // for a few seconds after loading and after a change, like an old set.
-// 5x7 font: A C D E F G I L M N O P R S T V W - 0 1 2 3 4 5 6 7 8 9 X H Z
-const int FONT[217] = int[](
-    14, 17, 17, 31, 17, 17, 17, 14, 17, 16, 16, 16, 17, 14, 30, 17, 17, 17, 17, 17, 30, 31, 16, 16, 30, 16, 16, 31, 31, 16, 16, 30, 16, 16, 16, 14, 17, 16, 23, 17, 17, 15, 14, 4, 4, 4, 4, 4, 14, 16, 16, 16, 16, 16, 16, 31, 17, 27, 21, 21, 17, 17, 17, 17, 25, 21, 19, 17, 17, 17, 14, 17, 17, 17, 17, 17, 14, 30, 17, 17, 30, 16, 16, 16, 30, 17, 17, 30, 20, 18, 17, 15, 16, 16, 14, 1, 1, 30, 31, 4, 4, 4, 4, 4, 4, 17, 17, 17, 17, 17, 10, 4, 17, 17, 17, 21, 21, 21, 10, 0, 0, 0, 31, 0, 0, 0, 14, 17, 19, 21, 25, 17, 14, 4, 12, 4, 4, 4, 4, 14, 14, 17, 1, 2, 4, 8, 31, 30, 1, 1, 14, 1, 1, 30, 2, 6, 10, 18, 31, 2, 2, 31, 16, 30, 1, 1, 17, 14, 6, 8, 16, 30, 17, 17, 14, 31, 1, 2, 4, 8, 8, 8, 14, 17, 17, 14, 17, 17, 14, 14, 17, 17, 15, 1, 2, 12, 17, 17, 10, 4, 10, 17, 17, 17, 17, 17, 31, 17, 17, 17, 31, 1, 2, 4, 8, 16, 31);
-const int WORDS[90] = int[](                      // 9 letters each
-    12, 0, 16, -1, -1, -1, -1, -1, -1, 15, 5, 0, -1, -1, -1, -1, -1, -1, 13, 1, 0, 12, 14, -1, -1, -1, -1, 1, 10, 8, 11, 10, 9, 3, 9, 14, 13, 17, 15, 6, 2, 3, 10, -1, -1, 1, 10, 8, 11, 10, 13, 6, 14, 3, 12, 4, -1, -1, -1, -1, -1, -1, -1, 9, 14, 13, 1, -1, -1, -1, -1, -1, 11, 0, 7, -1, -1, -1, -1, -1, -1, 13, 3, 1, 0, 8, -1, -1, -1, -1);
+// The 5x7 font, its outline and the words are a lookup table
+// (crt-display-osd.png), built from the original tables.
+int digit_count(int value) { return value >= 1000 ? 4 : value >= 100 ? 3 : value >= 10 ? 2 : 1; }
 
-bool glyph_pixel(ivec2 p, int ch)
+int digit_char(int value, int digits, int k)
 {
-    if (ch < 0 || p.y < 0 || p.y >= 7 || p.x % 6 == 5) return false;
-    return ((FONT[ch * 7 + p.y] >> (4 - p.x % 6)) & 1) != 0;
-}
-
-// Writes a number into the line, returns the next free place.
-int put_number(inout int line[16], int at, int value)
-{
-    int digits = value >= 1000 ? 4 : value >= 100 ? 3 : value >= 10 ? 2 : 1;
-    for (int k = digits - 1; k >= 0; k--)
-    {
-        line[at + k] = 18 + value % 10;                          // 18 = "0"
+    for (int i = k; i < digits - 1; i++)
         value /= 10;
-    }
-    return at + digits;
+    return 18 + value % 10;                          // 18 = "0"
 }
 
-// "640X480 60HZ", the frame rate only if RetroArch gives it
-bool info_pixel(ivec2 p)
+// Character at position "at" of "640X480 60HZ", -1 = blank
+int info_char(int at)
 {
-    if (p.x < 0 || p.x >= 16 * 6 || p.y < 0 || p.y >= 7) return false;
-    int line[16];
-    for (int k = 0; k < 16; k++) line[k] = -1;
-    int at = put_number(line, 0, int(global.OriginalSize.x));
-    line[at++] = 28;
-    at = put_number(line, at, int(global.OriginalSize.y));
-    if (global.OriginalFPS > 1.0 && global.OriginalFPS < 999.0)
-    {
-        at = put_number(line, at + 1, int(global.OriginalFPS + 0.5));
-        line[at++] = 29;
-        line[at++] = 30;
-    }
-    return glyph_pixel(p, line[p.x / 6]);
+    if (at > 15) return -1;
+    ivec2 size = ivec2(global.OriginalSize.xy);
+    int dw = digit_count(size.x), dh = digit_count(size.y);
+    if (at < dw) return digit_char(size.x, dw, at);
+    if (at == dw) return 28;
+    if (at <= dw + dh) return digit_char(size.y, dh, at - dw - 1);
+    if (global.OriginalFPS <= 1.0 || global.OriginalFPS >= 999.0) return -1;
+    int fps = int(global.OriginalFPS + 0.5);
+    int df = digit_count(fps);
+    int k = at - (dw + dh + 2);
+    if (k >= 0 && k < df) return digit_char(fps, df, k);
+    return k == df ? 29 : k == df + 1 ? 30 : -1;
 }
 
-// Is the font pixel at p (from the top left corner of a word) lit?
-bool word_pixel(ivec2 p, int word)
+int word_char(int at, int word)
 {
-    if (p.x < 0 || p.y < 0 || p.y >= 7 || p.x >= 9 * 6 || p.x % 6 == 5) return false;
-    int ch = WORDS[word * 9 + p.x / 6];
-    if (ch < 0) return false;
-    return ((FONT[ch * 7 + p.y] >> (4 - p.x % 6)) & 1) != 0;
+    if (at > 8) return -1;
+    return int(texelFetch(OSDLUT, ivec2(at, 16 + word), 0).r * 255.0 + 0.5) - 1;
 }
 
 // 1 = text, 0 = its black outline, -1 = picture
@@ -468,30 +455,24 @@ int osd_pixel(int type)
 {
     // hi-res pictures get bigger font pixels, so the size stays about the same
     vec2 cell = max(floor(global.OriginalSize.xy / vec2(256.0, 200.0)), 1.0);
-    ivec2 p = ivec2(floor(vTexCoord * global.OriginalSize.xy / cell));
-    p -= ivec2(20, 16);                                     // position
-    if (p.x < -2 || p.y < -2 || p.x >= 194 || p.y >= 52) return -1;
+    ivec2 p = ivec2(floor(vTexCoord * global.OriginalSize.xy / cell)) - ivec2(19, 15);   // outline included
+    if (p.x < 0 || p.y < 0 || p.x > 193 || p.y > 51) return -1;
+
+    int row = p.y / 18, at = p.x / 12;
+    int ly = p.y - row * 18, lx = p.x - at * 12;
+    if (ly > 15) return -1;
 
     // the color standard only exists on S-Video, composite and RF
     bool coded = type >= 4;
     int standard = is_secam() ? 9 : is_pal() ? 8 : 7;
-    int first = coded ? standard : type, second = coded ? type : -1;
+    int ch = -1;
+    if (row == 0) ch = word_char(at, coded ? standard : type);
+    else if (coded && row == 1) ch = word_char(at, type);
+    else if (row == (coded ? 2 : 1)) ch = info_char(at);
+    if (ch < 0) return -1;
 
-    int result = -1;
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++)
-        {
-            ivec2 q = p + ivec2(dx, dy);
-            if (q.x < 0 || q.y < 0) continue;
-            ivec2 g = ivec2(q.x / 2, q.y / 2);              // letters are doubled
-            if (word_pixel(g, first) || (second >= 0 && word_pixel(g - ivec2(0, 9), second))
-                || info_pixel(g - ivec2(0, second >= 0 ? 18 : 9)))
-            {
-                if (dx == 0 && dy == 0) return 1;
-                result = 0;
-            }
-        }
-    return result;
+    float v = texelFetch(OSDLUT, ivec2(ch * 12 + lx, ly), 0).r;
+    return v > 0.75 ? 1 : v > 0.25 ? 0 : -1;
 }
 
 void main()
